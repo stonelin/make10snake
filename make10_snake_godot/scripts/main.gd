@@ -104,7 +104,13 @@ func _on_start_game() -> void:
 	_game_world.start_run()
 
 
+func _restore_cursor() -> void:
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+
 func _on_show_menu() -> void:
+	_restore_cursor()
 	_game_world.save_endless_progress()
 	_game_world.is_running = false
 	_game_world.intro_pause = false
@@ -122,6 +128,7 @@ func _on_show_menu() -> void:
 
 
 func _on_rest_required() -> void:
+	_restore_cursor()
 	_pause_overlay.visible = false
 	_rest_overlay.open_rest_guard(I18n.t("btn_home"))
 
@@ -129,6 +136,7 @@ func _on_rest_required() -> void:
 func _open_pause() -> void:
 	if not _game_world.is_running or _rest_overlay.visible:
 		return
+	_restore_cursor()
 	_game_world.is_paused = true
 	var is_endless: bool = GameManager.is_endless_mode()
 	_pause_title.text = I18n.t("pause_title")
@@ -146,6 +154,7 @@ func _close_pause() -> void:
 
 
 func _on_game_finished(res: Dictionary) -> void:
+	_restore_cursor()
 	var won: bool = bool(res["won"])
 	var stars: int = int(res["stars"])
 	var endless_settle: bool = bool(res.get("endless_settle", false))

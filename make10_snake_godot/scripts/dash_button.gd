@@ -50,6 +50,8 @@ func _update_pos() -> void:
 
 
 func get_exclusion_rect() -> Rect2:
+	if not GameManager.is_mobile_device():
+		return Rect2()
 	return Rect2(_btn_pos - Vector2(110.0, 110.0), Vector2(220.0, 220.0))
 
 
@@ -96,6 +98,9 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	# PC 端不显示右下角冲刺按钮（仍保留空格与鼠标左键按住冲刺，能量环显示在逗蛇棒上）
+	if not GameManager.is_mobile_device():
+		return
 	var scale_f: float = 0.92 if is_dashing else 1.0
 	var r: float = BTN_RADIUS * scale_f
 	# 能量外环底槽

@@ -84,6 +84,15 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		save_endless_progress()
+		_set_cursor_hidden(false)
+
+
+func _set_cursor_hidden(hidden: bool) -> void:
+	if DisplayServer.get_name() == "headless" or GameManager.is_mobile_device():
+		return
+	var want: Input.MouseMode = Input.MOUSE_MODE_HIDDEN if hidden else Input.MOUSE_MODE_VISIBLE
+	if Input.get_mouse_mode() != want:
+		Input.set_mouse_mode(want)
 
 
 func _on_viewport_resized() -> void:
@@ -355,7 +364,7 @@ func _clear_fruits() -> void:
 	fruits.clear()
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if not is_running or is_paused:
 		return
 	if event is InputEventMouseMotion:
@@ -363,10 +372,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mm.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		var pos: Vector2 = get_canvas_transform().affine_inverse() * mm.position
-		if pos.y >= 140.0:
+		if pos.y >= 136.0:
 			mouse_steer_active = true
-			mouse_steer_pos = pos
-			mouse_ring_alpha = 0.85
+			mouse_steer_pos = Vector2(
+				clampf(pos.x, arena.position.x, arena.end.x),
+				clampf(pos.y, arena.position.y, arena.end.y)
+			)
+			mouse_ring_alpha = 1.0
 			if joystick != null:
 				joystick.notify_keyboard_used()
 	elif event is InputEventMouseButton:
@@ -375,12 +387,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			var pos_b: Vector2 = get_canvas_transform().affine_inverse() * mb.position
-			if pos_b.y >= 140.0:
+			if pos_b.y >= 136.0:
 				mouse_steer_active = true
-				mouse_steer_pos = pos_b
+				mouse_steer_pos = Vector2(
+					clampf(pos_b.x, arena.position.x, arena.end.x),
+					clampf(pos_b.y, arena.position.y, arena.end.y)
+				)
 				mouse_ring_alpha = 1.0
 	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
 		mouse_steer_active = false
+		_set_cursor_hidden(false)
 
 
 func _update_arena_bounds() -> void:
@@ -506,19 +522,28 @@ func _step_snake_and_collisions(dt: float) -> void:
 		desired_angle = input_vec.angle()
 		has_input = true
 		mouse_steer_active = false
+		_set_cursor_hidden(false)
 		if joystick != null:
 			joystick.notify_keyboard_used()
 	elif joystick != null and joystick.direction.length_squared() > 0.01:
 		desired_angle = joystick.direction.angle()
 		has_input = true
 		mouse_steer_active = false
+		_set_cursor_hidden(false)
 	elif mouse_steer_active:
+		# PC 全屏/缩放抗丢指引：每物理帧主动轮询实时鼠标坐标并钳制在场地内
+		if not GameManager.is_mobile_device() and DisplayServer.get_name() != "headless":
+			var raw_m: Vector2 = get_global_mouse_position()
+			var in_arena_y: bool = raw_m.y >= 136.0
+			_set_cursor_hidden(in_arena_y)
+			mouse_steer_pos = Vector2(
+				clampf(raw_m.x, arena.position.x, arena.end.x),
+				clampf(raw_m.y, arena.position.y, arena.end.y)
+			)
 		var m_vec: Vector2 = mouse_steer_pos - snake.head_pos
-		if m_vec.length() > 26.0:
+		if m_vec.length() > 24.0:
 			desired_angle = m_vec.angle()
 			has_input = true
-	if mouse_ring_alpha > 0.0:
-		mouse_ring_alpha = maxf(0.0, mouse_ring_alpha - dt * 1.2)
 
 	var needed: int = target_sum - snake.head_num
 	var near_any: bool = false
@@ -961,10 +986,9 @@ func _draw() -> void:
 	var wall_deadly: bool = bool(SaveManager.get_setting("wall_deadly", false)) and GameManager.current_mode != GameManager.RunMode.WEAKNESS_TRAINING
 	draw_rect(arena, Color("#ef4444") if wall_deadly else Color("#4ade80"), false, 10.0)
 
-	# PC 鼠标引导光圈
-	if mouse_steer_active and mouse_ring_alpha > 0.02:
-		draw_arc(mouse_steer_pos, 22.0, 0.0, TAU, 32, Color(0.05, 0.65, 0.91, mouse_ring_alpha * 0.75), 4.0)
-		draw_circle(mouse_steer_pos, 6.0, Color(0.05, 0.65, 0.91, mouse_ring_alpha * 0.85))
+	# PC 醒目糖果逗蛇棒指引（常驻可见 + 冲刺能量环）
+	if mouse_steer_active and is_running and not is_paused:
+		_draw_teaser_wand(mouse_steer_pos)
 
 	# FTUE 引导
 	if ftue_active and is_running and snake != null:
@@ -998,6 +1022,54 @@ func _draw_equation_bubble(b: Dictionary) -> void:
 	draw_rect(rect, border_col, false, 4.0)
 	var txt: String = String(b["text"])
 	draw_string(ThemeDB.fallback_font, pos + Vector2(-96.0, 12.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 192.0, 32, Color(0.12, 0.16, 0.24, a))
+
+
+func _draw_teaser_wand(tip: Vector2) -> void:
+	var is_dashing: bool = (dash_btn != null and dash_btn.is_dashing)
+	var pulse: float = sin(elapsed_time * 6.5) * 4.0
+
+	# 1. 棒尖呼吸光环与冲刺能量环
+	var halo_col: Color = Color(0.98, 0.55, 0.15, 0.42) if is_dashing else Color(0.98, 0.80, 0.08, 0.36)
+	draw_circle(tip, 28.0 + pulse, halo_col)
+	draw_arc(tip, 30.0 + pulse, 0.0, TAU, 32, Color("#f97316") if is_dashing else Color("#f59e0b"), 3.5)
+
+	if dash_btn != null and (is_dashing or dash_btn.energy < 0.99):
+		var ring_col: Color = Color("#f97316") if is_dashing else Color("#22c55e")
+		draw_arc(tip, 38.0, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.45), 6.0)
+		draw_arc(tip, 38.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(dash_btn.energy, 0.0, 1.0), 36, ring_col, 6.0)
+
+	# 2. 逗蛇棒手柄（红白糖果斜纹魔杖，向右下延伸）
+	var sway: float = sin(elapsed_time * 5.0) * 0.06
+	var handle_dir: Vector2 = Vector2.from_angle(deg_to_rad(46.0) + sway)
+	var handle_end: Vector2 = tip + handle_dir * 78.0
+	draw_line(tip + handle_dir * 10.0, handle_end, Color("#7c2d12"), 14.0, true)
+	draw_line(tip + handle_dir * 10.0, handle_end, Color("#fffbeb"), 9.0, true)
+	for s_i: int in range(4):
+		var p0: Vector2 = tip + handle_dir * (18.0 + float(s_i) * 15.0)
+		var p1: Vector2 = tip + handle_dir * (25.0 + float(s_i) * 15.0)
+		draw_line(p0, p1, Color("#f43f5e"), 9.0, true)
+	draw_circle(handle_end, 7.0, Color("#f43f5e"))
+	draw_arc(handle_end, 7.0, 0.0, TAU, 16, Color("#7c2d12"), 2.5)
+
+	# 3. 棒尖飘动彩色流苏丝带
+	var wave: float = sin(elapsed_time * 9.0) * 9.0
+	draw_line(tip + Vector2(6.0, 10.0), tip + Vector2(18.0 + wave, 36.0), Color("#38bdf8"), 4.5, true)
+	draw_line(tip + Vector2(-4.0, 12.0), tip + Vector2(-14.0 - wave * 0.7, 38.0), Color("#f472b6"), 4.5, true)
+
+	# 4. 棒尖五角星（高对比度深棕描边 + 金黄高亮）
+	var star_r_out: float = 21.0 if is_dashing else 18.0
+	var star_r_in: float = star_r_out * 0.48
+	var pts: PackedVector2Array = PackedVector2Array()
+	var rot0: float = -PI * 0.5 + sin(elapsed_time * 4.0) * 0.14
+	for k: int in range(10):
+		var ang: float = rot0 + float(k) * PI / 5.0
+		var rr: float = star_r_out if (k % 2 == 0) else star_r_in
+		pts.append(tip + Vector2.from_angle(ang) * rr)
+	draw_colored_polygon(pts, Color("#fde047") if not is_dashing else Color("#fb923c"))
+	var closed_pts: PackedVector2Array = pts.duplicate()
+	closed_pts.append(pts[0])
+	draw_polyline(closed_pts, Color("#78350f"), 3.5, true)
+	draw_circle(tip + Vector2(-4.0, -4.0), 4.0, Color(1.0, 1.0, 1.0, 0.85))
 
 
 func _draw_ftue_guide(from_p: Vector2, to_p: Vector2) -> void:
