@@ -1,0 +1,32 @@
+# Godot 4
+.godot/
+*.import.tmp
+export_credentials.cfg
+
+# Build outputs (large binaries & exported artifacts)
+make10_snake_godot/build/
+*.exe
+*.apk
+*.aab
+*.pck
+*.wasm
+*.tar.gz
+*.zip
+
+# Local / personal environment & deploy configs (NEVER commit)
+.env
+.env.local
+local_config/
+*.keystore
+*.jks
+rclone*.conf
+*service_account*.json
+
+# Python / OS / Editor
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
